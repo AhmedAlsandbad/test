@@ -1,39 +1,62 @@
-# Product Intelligence Core
+# Makhazen Aljomla — Product Intelligence Platform
 
-Stack-agnostic business logic for the Makhazen Aljomla (مخازن الجملة) product
-explorer: scoring, saturation, confidence, stock coverage, profitability and
-order-status normalization.
+منصة ذكاء المنتجات لمخازن الجملة
 
-Zero runtime dependencies. Zero paid services. Runs on Node 22+ using native
-TypeScript type stripping and the built-in test runner.
+A working product-discovery and intelligence platform for a Saudi dropshipping
+operation: marketers search, filter and compare products by real operational
+performance, then calculate their own profitability before committing ad spend.
 
-```bash
-npm test
-```
+Zero paid dependencies. Next.js + Postgres + Drizzle + Tailwind, all
+open-source. No paid APIs, no external market-data services, no charting
+library (charts are hand-rolled SVG).
 
 ---
 
-## Why this repository contains logic and not an application
+## Important: this is a reference build on synthetic data
 
-**This repository was empty when the work started** — no commits, no branches,
-no files, on this branch or on `origin`. The brief described extending an
-existing production platform (auth, products, orders, inventory, marketers,
-couriers, storefronts), but no such codebase is reachable from this session,
-and none of the other repositories on the account is that platform.
+The original brief described extending an existing production platform. **That
+codebase was not present** — this repository was empty at the start, on this
+branch and on `origin`, and no dropshipping platform was reachable from the
+session. On request, this was built greenfield instead.
 
-The brief also forbids inventing data or presenting placeholders as real
-metrics. Those two facts together rule out building the explorer UI or the
-API layer here: every number they render would have to come from a database
-that does not exist in this repository, i.e. from fabricated seed data.
+Consequently the database is populated by `scripts/seed.ts`, which generates
+**synthetic demo data**. It is not market data and must not be read as real
+platform performance. What is real is everything above the data layer: the
+schema, the aggregation job, the scoring engines, the API, the authorization
+and the UI all work exactly as they would against production rows. Pointing
+`DATABASE_URL` at a real database and skipping the seed is the whole migration.
 
-What *is* safe to build without the platform is the part that does not depend
-on the platform's stack: the pure business logic. Those formulas are fully
-specified in the brief, are required to be centralized and tested, and are
-pure functions over a documented input shape — so they port into a Laravel,
-NestJS, Next.js or Django codebase with only an adapter to write.
+No external market data (TikTok, Meta, Amazon, Noon, Google Trends) is
+integrated or faked anywhere. See "External data" below.
 
-That is what this repository is. **It is one layer of the requested system,
-not the system.** See "Status" below for the honest breakdown.
+---
+
+## Running it
+
+```bash
+# 1. Postgres 16 (any instance; this is what the dev container used)
+initdb -D "$PGDATA" -U postgres --auth=trust
+pg_ctl -D "$PGDATA" -o '-c listen_addresses=127.0.0.1 -p 5432' start
+createdb -h 127.0.0.1 -U postgres makhazen
+
+# 2. Schema, demo data, analytics
+export DATABASE_URL=postgres://postgres@127.0.0.1:5432/makhazen
+npm install
+npm run db:migrate
+npm run db:seed              # ~150k synthetic orders across 240 products
+npm run analytics:aggregate  # computes snapshots — the explorer reads these
+
+# 3. App
+npm run build && npm start   # http://localhost:3000
+npm test                     # 94 unit tests on the business logic
+```
+
+Demo logins (password `demo1234` for all):
+`marketer1@makhazen.sa` … `marketer60@makhazen.sa`, and `admin@makhazen.sa`.
+
+`npm run analytics:aggregate` is the scheduled job. Run it hourly for the 1/7/14
+day periods and daily for 30/90 — it is idempotent and upserts by
+`(product_id, period_days, snapshot_date)`.
 
 ---
 
@@ -41,171 +64,176 @@ not the system.** See "Status" below for the honest breakdown.
 
 ```
 src/
-  types/metrics.ts            Data contract the host platform must satisfy
-  config/analytics-config.ts  Every weight, threshold and benchmark (single source of truth)
-  core/
-    order-status.ts           Courier-independent status normalization
-    metrics.ts                Rates, growth, sample-size confidence
-    stock.ts                  Days of cover, stock health, low-stock warnings
-    profit-calculator.ts      Marketer P&L, CPA, ROAS, ROI, break-even
-    saturation.ts             Anonymized competition grading
-    product-score.ts          Operational health, 0-100
-    opportunity-score.ts      Attractiveness to test now, 0-100
-    presets.ts                Explorer presets as declarative criteria
-    compare.ts                Side-by-side comparison and derived insights
+  types/metrics.ts            Data contract for the intelligence core
+  config/analytics-config.ts  Every weight/threshold/benchmark, validated
+  core/                       Pure business logic — no I/O, fully unit-tested
+    order-status.ts             Courier-independent status normalization
+    metrics.ts                  Rates, growth, sample-size confidence
+    stock.ts                    Days of cover, health, low-stock warnings
+    profit-calculator.ts        Marketer P&L, CPA/ROAS/ROI/break-even
+    saturation.ts               Anonymized competition grading
+    product-score.ts            Operational health (0-100)
+    opportunity-score.ts        Attractiveness to test now (0-100)
+    presets.ts                  Explorer presets as declarative criteria
+    compare.ts                  Comparison + derived "best on X"
+  db/                         Drizzle schema and pooled client
+  lib/                        Server services: auth, explorer query,
+                              product detail, dashboards, config store
+scripts/
+  seed.ts                     Synthetic demo data generator
+  aggregate.ts                Analytics aggregation job
+app/                          Next.js App Router pages + API routes
+components/                   React UI (Arabic-first, RTL)
+migrations/0001_init.sql      Schema, indexes, FTS + trigram search
 ```
+
+**Read path:** the explorer never touches the `orders` table. The aggregation
+job precomputes `product_metric_snapshots`, and all filtering, sorting and
+pagination happen in SQL against that table. This is what keeps the explorer
+indexable at 10k products and 1M+ orders — aggregation over 150k orders across
+5 periods currently takes ~1.5s.
 
 ### Design rules the code enforces
 
-**No business constant is hardcoded outside `analytics-config.ts`.** Weights,
-benchmarks, thresholds and band cutoffs all live in one serializable object,
-ready to move into an `analytics_config` table and become admin-editable.
-`validateConfig()` rejects weights that do not sum to 1 and inverted
-thresholds, since those values will eventually be edited by humans.
+**No business constant outside `analytics-config.ts`.** Weights, benchmarks and
+thresholds live in one serializable object, persisted in `analytics_config` and
+overridable by an admin without a deploy. `validateConfig()` rejects weights
+that do not sum to 1 and inverted thresholds.
 
-**Missing data is `null`, never `0`.** Every rate returns `null` when its
-denominator is empty, so "no orders yet" can never render as "0% delivery".
+**Missing data is `null`, never `0`.** Every rate returns `null` on an empty
+denominator, so "no orders yet" cannot render as "0% delivery". Grey is
+reserved in the UI for missing data so an absent metric never reads as a bad one.
 
-**Insufficient samples are refused, not scored.** Below
-`confidence.minimumSample` orders, both score engines return `score: null` and
-band `not_enough_data`. This is the brief's requirement that 90% delivery from
-10 orders must not read like 90% from 3,000.
+**Thin samples are refused, not scored.** Below 20 orders both engines return
+`score: null` / `not_enough_data`, and the UI says so. Regional delivery rows
+below 15 orders show "بيانات غير كافية" rather than a percentage.
 
 **A factor with no data has its weight redistributed**, not scored as zero —
-otherwise products would be punished for gaps in our own data collection.
+products are not punished for gaps in our own data collection.
 
-**Unknown courier labels return `null` and set `unmapped: true`.** Silently
-bucketing an unrecognised status would corrupt every downstream rate.
+**Unknown courier labels return `null` and flag `unmapped`.** Silently bucketing
+an unrecognised status would corrupt every downstream rate.
 
 ### Metric conventions
 
-Denominators are chosen deliberately and are not interchangeable:
-
 | Rate | Denominator | Why |
 |---|---|---|
-| Confirmation | all orders | measures the funnel's first step |
+| Confirmation | all orders | the funnel's first step |
 | Delivery | confirmed orders | an unconfirmed order was never the courier's to deliver |
 | Cancellation | all orders | cancelling *is* the failure to confirm |
 | Return | delivered orders | only a delivered order can come back |
 
-Revenue is recognised **on delivery, not on order**: under cash-on-delivery an
-undelivered order earns nothing while having already consumed ad spend.
+`failed_delivery` counts as **confirmed**. The customer accepted and the order
+entered fulfilment; it simply never arrived. Excluding it would drop every
+failed attempt out of the delivery denominator — during development that bug
+overstated platform delivery by 17 points (93% vs the true 76%).
+
+Revenue is recognised **on delivery, not on order**: under COD an undelivered
+order earns nothing while having already consumed ad spend.
+
+Growth is refused when a product has not existed for two full comparison
+windows. A 20-day-old product has no real "previous 30 days", and comparing
+against it manufactures growth figures in the thousands of percent.
 
 ### The two scores
 
 They answer different questions and are meant to disagree.
 
-- **Product Score** — "how healthy is this product operationally?" Backward
-  looking. Delivery 30%, cancellation 15%, returns 15%, velocity 15%, stock
-  10%, profitability 10%, growth 5%.
-- **Opportunity Score** — "how attractive is this to test *right now*?"
-  Forward looking, and penalises saturation. Product score 30%, growth 15%,
-  margin 15%, competition 15%, stock 10%, freshness 7.5%, adoption momentum
-  7.5%, then capped by delivery and return risk gates.
+- **Product Score** — operational health, backward-looking. Delivery 30%,
+  cancellation 15%, returns 15%, velocity 15%, stock 10%, profitability 10%,
+  growth 5%.
+- **Opportunity Score** — attractiveness to test *now*, and penalises
+  saturation. Product score 30%, growth 15%, margin 15%, competition 15%,
+  stock 10%, freshness 7.5%, adoption momentum 7.5%, then capped by delivery
+  and return risk gates.
 
-Observed on identical operating metrics, varying only market position:
+Measured on the seeded data, the divergence emerges from the data rather than
+being assigned:
 
-```
-Established, crowded | Product 97/100 | Opportunity 66/100 | saturated
-Newer, open market   | Product 97/100 | Opportunity 88/100 | low
-```
+| Competition | Avg Product Score | Avg Opportunity |
+|---|---|---|
+| saturated | 95.3 | 66.2 |
+| low | 89.0 | 80.0 |
 
-Saturation is computed from **anonymized counts only** — active marketers, new
-marketers, and the top marketer's order share. Marketer identities must never
-be passed into that module. Concentration adjusts the grade: twenty marketers
-where one holds most volume leaves more room than twenty splitting it evenly.
+Saturation uses **anonymized counts only** — active marketers, new marketers,
+and the top marketer's order share. Marketer identity never enters that module.
 
-### Profit calculator scope
+### Profit calculator
 
-Models the **marketer's** economics only. Warehousing, packing, staffing and
-other platform-side costs are deliberately excluded — the marketer does not
-pay them, so including them would understate their real profit. Costs the
-marketer *does* bear (`shippingCostPerDeliveredOrder`, `fixedCosts`) are
-supported.
+Models the **marketer's** economics only. Warehousing, packing and platform
+operations are deliberately excluded — the marketer does not pay them, so
+including them would understate their real profit. Costs they do bear
+(`shippingCostPerDeliveredOrder`, `fixedCosts`) are supported.
 
-Verified against the brief's worked example: base 70, sell 120, 10 delivered,
-300 ad spend → gross margin 500 SAR, net 200 SAR.
+Verified against the brief's worked example, through the API: base 70, sell
+120, 10 delivered, 300 ad spend → gross margin 500 SAR, net 200 SAR.
 
 ---
 
-## Integrating with the platform
+## Security
 
-Implement one adapter that turns platform tables into `ProductMetricInput`
-(see `src/types/metrics.ts`). Everything else is a pure function call.
+Authorization is enforced server-side on every request; hidden links are
+presentation only. Verified by test:
 
-```ts
-import {
-  DEFAULT_ANALYTICS_CONFIG,
-  computeProductScore,
-  computeOpportunityScore,
-} from './src/index.ts';
+| Request | Result |
+|---|---|
+| Any API without a session | 401 |
+| Marketer → `/api/admin/intelligence` | 403 |
+| Marketer → `/admin` page | 307 to explorer |
+| Wrong password | 401, same message as unknown account |
 
-const input = await buildProductMetricInput(productId, dateRange); // you write this
-const product = computeProductScore(input, DEFAULT_ANALYTICS_CONFIG);
-const opportunity = computeOpportunityScore(input, DEFAULT_ANALYTICS_CONFIG, product.score);
-```
-
-The adapter needs, per product per period: order counters for the current and
-previous period, a stock snapshot, pricing, and anonymized adoption counts.
-
-**Scores must be persisted, not computed per request.** At 10k products and
-1M+ orders, the explorer cannot score on read. Compute these in a scheduled
-job into a `product_metric_snapshots` table and have the explorer filter and
-sort against stored columns — the criteria in `presets.ts` are shaped to
-translate directly into SQL predicates over such a table.
-
-Suggested indexes follow the query patterns the presets imply:
-`(product_id, snapshot_date)`, `(snapshot_date, opportunity_score)`,
-`(snapshot_date, product_score)`, `(snapshot_date, growth)`, and on the orders
-side `(product_id, created_at, normalized_status)`.
+Marketer-scoped data (dashboard, watchlist) always derives the marketer id from
+the **session**, never from a request parameter, so one marketer cannot read or
+modify another's data. Passwords use Node's built-in scrypt; session tokens are
+stored only as SHA-256 hashes, so a database leak does not hand over live
+sessions. The explorer returns platform-level anonymized intelligence only — no
+marketer names, revenue or order details.
 
 ---
 
-## Status
+## Verified behaviour
 
-Against the brief's own definition of done (database + business logic +
-analytics + backend + API + frontend + authorization + error handling +
-mobile + RTL + testing):
-
-**Complete — business logic and analytics layer**
-- Central configuration with validation
-- Order status normalization (adapter layer, EN + AR labels, carrier overrides)
-- Rates, growth, trend classification, product age bucketing
-- Sample-size confidence engine
-- Stock coverage, health classification, low-stock warning rule
-- Product Score, Opportunity Score, saturation, factor-level explanations
-- Profit calculator (CPA, ROAS, ROI, break-even CPA/ROAS/orders, VAT helpers)
-- Preset definitions as declarative criteria
-- Comparison with derived insights
-- 88 unit tests covering all of the above
-
-**Not built — everything requiring the platform**
-- Database schema and migrations
-- Aggregation/snapshot jobs
-- Explorer API (search, filters, sorting, pagination)
-- Explorer UI, product detail, compare UI, watchlist, creative library
-- Marketer dashboard, admin intelligence, winning products
-- Authorization, RTL, mobile layouts, integration and E2E tests
-
-These are blocked on the host platform, not on effort or scope. They cannot be
-written against an unknown framework, ORM, auth system and schema without
-guessing — and guessed integration code is worse than none.
-
-**External market data:** no free, legal, reliable source of TikTok/Meta/
-Amazon/Noon sales data exists. Per the brief, provider interfaces should
-default to `Not Connected` and the UI should show
-"External Market Data — Integration Required". No such data is faked here.
+- **94 unit tests** on the business logic, including the brief's worked
+  calculator example, the sample-size rule, and score divergence.
+- **Filters** all narrow results server-side (delivery ≥85% → 216, competition
+  low → 58, low/critical stock → 19, margin ≥45% → 20, declining → 24).
+- **All 8 presets** map to distinct real criteria (hidden gems → 18 products,
+  good-for-testing → 30).
+- **All 12 sorts** verified ordered by the backend.
+- **Search** works in Arabic (`سماعات` → 12), English (`Bluetooth` → 12), by SKU
+  and by brand.
+- **Malformed input** (negative pages, junk numbers, SQL-ish strings, absurd
+  ranges) degrades to sensible defaults, never a 500.
+- **Zero horizontal overflow** at 375, 390, 430, 768, 1024 and 1440 px, RTL
+  throughout, no console errors.
 
 ---
 
-## Next phase
+## External data
 
-1. Point this at the real platform repository.
-2. Write the `ProductMetricInput` adapter over the real order/inventory tables.
-3. Confirm the courier status maps in `order-status.ts` against real carrier
-   webhook payloads — the current maps are informed defaults, not verified
-   against live traffic.
-4. Recompute the platform benchmarks in `analytics-config.ts` from real
-   aggregates; the current values are placeholders for tuning, and every score
-   is relative to them.
-5. Build the snapshot job, then the API, then the UI.
+No integration exists for TikTok, Meta, Amazon, Noon or Google Trends, and none
+is faked. Any such feature should render "External Market Data — Integration
+Required" behind provider interfaces defaulting to `Not Connected`. No scraping
+of access-controlled sources is implemented or recommended.
+
+---
+
+## Known limitations
+
+- **Data is synthetic.** Realistic in shape and internally consistent, but not
+  real. All 60 seeded marketers currently classify as `growing`, so the other
+  marketer-health states are exercised by unit logic rather than by demo rows.
+- **Courier status maps are informed defaults.** `order-status.ts` must be
+  confirmed against real carrier webhook payloads before production use;
+  unmapped labels are reported rather than guessed, so gaps surface loudly.
+- **Benchmarks are placeholders.** Every score is relative to
+  `config.benchmarks`; these should be recomputed from real platform aggregates
+  once real data exists.
+- **Not built:** creative binary storage (metadata only), admin UI for editing
+  `analytics_config` (the store and validation exist, the screen does not),
+  winning-products page (the ranking is available via sort + presets),
+  "sell this product" flow (the `marketer_products` table exists; the brief said
+  to reuse the platform's existing flow, which does not exist here).
+- **No E2E test suite is committed.** Verification above was performed with
+  Playwright against the running app; those checks were not retained as a
+  regression suite.

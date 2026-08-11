@@ -75,6 +75,7 @@ export function compareProducts(
       input.previous.total,
       input.ageDays,
       config,
+      input.stock.windowDays,
     );
     const product = computeProductScore(input, config);
     const opportunity = computeOpportunityScore(input, config, product.score);

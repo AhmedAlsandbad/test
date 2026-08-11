@@ -115,6 +115,7 @@ export function computeProductScore(
     input.previous.total,
     input.ageDays,
     config,
+    input.stock.windowDays,
   );
   const margin = expectedMarginRate(
     input.pricing.basePrice,

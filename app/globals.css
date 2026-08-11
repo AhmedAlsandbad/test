@@ -1,0 +1,34 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --font-sans: 'Segoe UI', 'Noto Sans Arabic', 'Tahoma', system-ui, sans-serif;
+}
+
+html { -webkit-text-size-adjust: 100%; }
+
+body {
+  background: #f6f7f9;
+  color: #0f172a;
+  font-family: var(--font-sans);
+}
+
+/* Latin metric tokens (SAR, CPA, ROAS, SKU) and numerals must stay LTR even
+   inside RTL prose, or digits and units reorder and become unreadable. */
+.ltr-num {
+  direction: ltr;
+  unicode-bidi: isolate;
+  display: inline-block;
+}
+
+/* Horizontal scroll is confined to containers that opt in; the page body
+   itself must never scroll sideways on mobile. */
+.scroll-x {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}

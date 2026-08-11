@@ -227,18 +227,22 @@ export function resolveConfig(
 ): AnalyticsConfig {
   if (!override) return DEFAULT_ANALYTICS_CONFIG;
 
-  const merged = { ...DEFAULT_ANALYTICS_CONFIG } as AnalyticsConfig;
-  for (const key of Object.keys(override) as (keyof AnalyticsConfig)[]) {
-    const value = override[key];
+  const merged: Record<string, unknown> = { ...DEFAULT_ANALYTICS_CONFIG };
+  const defaults = DEFAULT_ANALYTICS_CONFIG as unknown as Record<string, unknown>;
+
+  for (const [key, value] of Object.entries(override)) {
     if (value === undefined) continue;
-    const base = DEFAULT_ANALYTICS_CONFIG[key];
+    const base = defaults[key];
+    // Sections are merged one level deep so an override may set a single
+    // threshold without having to restate its siblings.
     if (base !== null && typeof base === 'object' && !Array.isArray(base)) {
-      (merged as Record<string, unknown>)[key] = { ...base, ...(value as object) };
+      merged[key] = { ...(base as object), ...(value as object) };
     } else {
-      (merged as Record<string, unknown>)[key] = value;
+      merged[key] = value;
     }
   }
-  return merged;
+
+  return merged as unknown as AnalyticsConfig;
 }
 
 /**
@@ -248,8 +252,8 @@ export function resolveConfig(
 export function validateConfig(config: AnalyticsConfig): string[] {
   const errors: string[] = [];
 
-  const sum = (weights: Record<string, number>) =>
-    Object.values(weights).reduce((a, b) => a + b, 0);
+  const sum = (weights: object) =>
+    Object.values(weights).reduce((a: number, b) => a + Number(b), 0);
 
   const productSum = sum(config.productScoreWeights);
   if (Math.abs(productSum - 1) > 1e-9) {

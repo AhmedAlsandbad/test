@@ -26,7 +26,18 @@ export const TERMINAL_STATUSES: readonly NormalizedOrderStatus[] = [
   'returned',
 ] as const;
 
-/** Statuses that count as the customer having accepted the order. */
+/**
+ * Statuses that count as the customer having accepted the order.
+ *
+ * `failed_delivery` belongs here: the customer confirmed and the order entered
+ * fulfilment, it simply never arrived. Excluding it would remove every failed
+ * attempt from the delivery-rate denominator and overstate delivery
+ * performance — the failures would silently vanish instead of counting
+ * against it.
+ *
+ * This list is the single source of truth for "confirmed" across the
+ * analytics stack; SQL aggregations import it rather than restating it.
+ */
 export const CONFIRMED_STATUSES: readonly NormalizedOrderStatus[] = [
   'confirmed',
   'processing',
@@ -34,6 +45,7 @@ export const CONFIRMED_STATUSES: readonly NormalizedOrderStatus[] = [
   'out_for_delivery',
   'delivered',
   'returned',
+  'failed_delivery',
 ] as const;
 
 /**

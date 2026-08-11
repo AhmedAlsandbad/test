@@ -306,3 +306,51 @@ describe('analytics config', () => {
     assert.equal(resolveConfig(), CONFIG);
   });
 });
+
+describe('confirmed-status membership', () => {
+  test('a failed delivery still counts as confirmed', () => {
+    // It was accepted by the customer and entered fulfilment; excluding it
+    // would drop every failed attempt out of the delivery-rate denominator
+    // and overstate delivery performance.
+    assert.equal(isConfirmed('failed_delivery'), true);
+  });
+
+  test('cancelled and pending orders are not confirmed', () => {
+    assert.equal(isConfirmed('cancelled'), false);
+    assert.equal(isConfirmed('pending'), false);
+  });
+
+  test('delivery rate counts failed attempts against the product', () => {
+    // 60 delivered of 100 confirmed, where 20 of those failed to arrive.
+    const rates = computeRates({
+      total: 120,
+      confirmed: 100,
+      delivered: 60,
+      cancelled: 20,
+      returned: 5,
+      failedDelivery: 20,
+    });
+    assert.equal(rates.deliveryRate, 0.6);
+  });
+});
+
+describe('growth comparability', () => {
+  test('refuses to compare when the product predates the previous window', () => {
+    // 20-day-old product, 30-day window: the "previous 30 days" is mostly
+    // time before the product existed, so any ratio is meaningless.
+    const result = computeGrowth(200, 3, 20, CONFIG, 30);
+    assert.equal(result.growth, null);
+    assert.equal(result.trend, 'new');
+  });
+
+  test('compares normally once two full windows have elapsed', () => {
+    const result = computeGrowth(150, 100, 90, CONFIG, 30);
+    assert.ok(Math.abs((result.growth ?? 0) - 0.5) < 1e-9);
+    assert.equal(result.trend, 'rapid_growth');
+  });
+
+  test('omitting the window keeps the previous behaviour', () => {
+    const result = computeGrowth(150, 100, 20, CONFIG);
+    assert.ok(result.growth !== null);
+  });
+});

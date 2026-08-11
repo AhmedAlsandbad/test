@@ -95,10 +95,29 @@ export function computeGrowth(
   previousOrders: number,
   ageDays: number,
   config: AnalyticsConfig,
+  /**
+   * Length of the comparison window. When given, a product that has not
+   * existed for two full windows is treated as having no comparable previous
+   * period — see below.
+   */
+  periodDays?: number,
 ): GrowthResult {
   const current = Math.max(0, currentOrders || 0);
   const previous = Math.max(0, previousOrders || 0);
   const isNew = ageDays < config.growth.newProductAgeDays;
+
+  // A product listed 20 days ago has no real 30-day "previous period": that
+  // window is mostly time before the product existed, so comparing a full
+  // current window against it manufactures enormous growth figures. Refuse
+  // the comparison rather than publish a number that means nothing.
+  if (periodDays !== undefined && ageDays < periodDays * 2) {
+    return {
+      growth: null,
+      trend: isNew || ageDays < periodDays ? 'new' : 'unknown',
+      current,
+      previous,
+    };
+  }
 
   if (previous < config.growth.minimumPreviousOrders) {
     return {
