@@ -9,6 +9,7 @@ export function TopNav({ user }: { user: SessionUser | null }) {
   const links: Array<{ href: string; label: string }> = user
     ? [
         { href: '/tools/product-explorer', label: 'مستكشف المنتجات' },
+        { href: '/tools/ad-spy', label: 'مستكشف الإعلانات' },
         { href: '/dashboard', label: 'لوحتي' },
         { href: '/watchlist', label: 'المحفوظة' },
         ...(user.role === 'admin'
