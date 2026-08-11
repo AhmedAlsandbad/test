@@ -1,0 +1,15 @@
+{
+  "name": "product-intelligence-core",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Stack-agnostic product intelligence core: scoring, saturation, confidence, profitability and order-status normalization for the Makhazen Aljomla dropshipping platform.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.6.0"
+  },
+  "scripts": {
+    "test": "node --experimental-strip-types --test test/*.test.ts"
+  },
+  "dependencies": {},
+  "devDependencies": {}
+}
