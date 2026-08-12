@@ -48,7 +48,7 @@ npm run analytics:aggregate  # computes snapshots — the explorer reads these
 
 # 3. App
 npm run build && npm start   # http://localhost:3000
-npm test                     # 94 unit tests on the business logic
+npm test                     # 123 unit tests (business logic + providers)
 ```
 
 Demo logins (password `demo1234` for all):
@@ -60,10 +60,47 @@ day periods and daily for 30/90 — it is idempotent and upserts by
 
 ---
 
+## Ad Spy / Creative Explorer (`/tools/ad-spy`)
+
+مستكشف الإعلانات — keyword search for competitor ads and creative references,
+with saved creatives, collections, a competitor watchlist and search history.
+
+**The defining rule is that no source is ever faked.** Each provider reports one
+of four states, and the UI distinguishes *real retrieved results* from *a
+prepared external search link* in plain language.
+
+| Source | Status | Why |
+|---|---|---|
+| Meta Ads | `LINK_ONLY` | The official Ad Library API covers only political/issue ads plus EU DSA data — Gulf commercial ads are not exposed, and it needs an approved app. |
+| TikTok Ads | `LINK_ONLY` | Creative Center has no public API; its web endpoints are signed and bot-protected. |
+| TikTok Videos | `LINK_ONLY` | The Research API is limited to approved academics; the Display API only returns a consenting user's own videos. |
+| Product Images | probed at runtime | Openverse offers a documented free API with no key. Reports `CONNECTED` where reachable, `INTEGRATION_REQUIRED` where egress is blocked. |
+
+The three `LINK_ONLY` sources are not unfinished work. The only remaining routes
+to structured data would require defeating bot protection or using private
+endpoints, which is out of bounds — so each builds a correct, filter-aware deep
+link into the official tool instead.
+
+`OPENVERSE_API_BASE` overrides the image API endpoint (for a self-hosted
+instance, or to exercise the retrieval path locally).
+
+**Not stored:** external media binaries. Saved creatives keep metadata plus the
+source URL, so every card leads back to the original. A Download action appears
+only when the source itself publishes a downloadable asset — never for scraped
+or hotlinked media.
+
+---
+
 ## Architecture
 
 ```
 src/
+  providers/                  Creative research providers (ad spy)
+    types.ts                    Provider contract + four-state status model
+    meta-ads.ts                 Meta Ad Library deep links
+    tiktok.ts                   Creative Center + video search deep links
+    product-images.ts           Openverse retrieval, runtime status probe
+    registry.ts                 Parallel search with per-provider isolation
   types/metrics.ts            Data contract for the intelligence core
   config/analytics-config.ts  Every weight/threshold/benchmark, validated
   core/                       Pure business logic — no I/O, fully unit-tested
@@ -85,6 +122,7 @@ scripts/
 app/                          Next.js App Router pages + API routes
 components/                   React UI (Arabic-first, RTL)
 migrations/0001_init.sql      Schema, indexes, FTS + trigram search
+migrations/0002_ad_spy.sql    Saved creatives, collections, competitors, history
 ```
 
 **Read path:** the explorer never touches the `orders` table. The aggregation
@@ -193,7 +231,7 @@ marketer names, revenue or order details.
 
 ## Verified behaviour
 
-- **94 unit tests** on the business logic, including the brief's worked
+- **123 unit tests** across the business logic and the creative providers, including the brief's worked
   calculator example, the sample-size rule, and score divergence.
 - **Filters** all narrow results server-side (delivery ≥85% → 216, competition
   low → 58, low/critical stock → 19, margin ≥45% → 20, declining → 24).
@@ -205,7 +243,13 @@ marketer names, revenue or order details.
 - **Malformed input** (negative pages, junk numbers, SQL-ish strings, absurd
   ranges) degrades to sensible defaults, never a 500.
 - **Zero horizontal overflow** at 375, 390, 430, 768, 1024 and 1440 px, RTL
-  throughout, no console errors.
+  throughout, no console errors — on both the product explorer and ad spy.
+- **Ad spy**: every source URL shape asserted; the no-fabrication contract
+  asserted per provider; provider failure isolation proven by making one throw;
+  the image retrieval, mapping, save and copy-link paths verified end-to-end
+  against a local stub of the image API.
+- **Cross-user isolation**: a second account cannot read, add to, or delete the
+  first account's saved creatives, collections, history or competitors.
 
 ---
 
@@ -234,6 +278,12 @@ of access-controlled sources is implemented or recommended.
   winning-products page (the ranking is available via sort + presets),
   "sell this product" flow (the `marketer_products` table exists; the brief said
   to reuse the platform's existing flow, which does not exist here).
+- **Ad spy is link-only for all three ad sources.** That is a property of what
+  those platforms publish, not a gap to close later; treat any vendor promising
+  otherwise as either paid or non-compliant.
+- **The image provider was verified against a stub**, because this build
+  environment blocks outbound HTTP. Point it at the real API on a host with
+  egress and it reports `CONNECTED` on its own.
 - **No E2E test suite is committed.** Verification above was performed with
   Playwright against the running app; those checks were not retained as a
   regression suite.

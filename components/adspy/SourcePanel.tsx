@@ -101,6 +101,15 @@ export function SourcePanel({
         </div>
       )}
 
+      {/* Openly licensed is not the same as cleared for commercial use, and
+          most licences still require attribution. Say so before the grid. */}
+      {source.provider === 'product_images' && hasResults && (
+        <p className="mb-2.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800">
+          تحقق من حقوق الاستخدام قبل الاستخدام التجاري — الترخيص معروض على كل صورة،
+          وبعض التراخيص تشترط نسب العمل لصاحبه.
+        </p>
+      )}
+
       {hasResults ? (
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
           {source.results.map((creative) => (

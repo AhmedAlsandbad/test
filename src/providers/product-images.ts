@@ -23,7 +23,13 @@ import {
   type SearchFilters,
 } from './types.ts';
 
-const OPENVERSE_API = 'https://api.openverse.org/v1/images/';
+/**
+ * Overridable so a self-hosted Openverse instance can be used, and so the
+ * retrieval path can be exercised end-to-end against a local stub without
+ * touching the public API.
+ */
+const OPENVERSE_API =
+  process.env.OPENVERSE_API_BASE ?? 'https://api.openverse.org/v1/images/';
 const OPENVERSE_SITE = 'https://openverse.org/search/image';
 const REQUEST_TIMEOUT_MS = 8000;
 const DEFAULT_LIMIT = 24;
