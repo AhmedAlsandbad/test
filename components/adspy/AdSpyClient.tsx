@@ -59,6 +59,8 @@ export function AdSpyClient() {
   const [collections, setCollections] = useState<Collection[]>([]);
   const [history, setHistory] = useState<Array<{ id: number; query: string }>>([]);
   const [notice, setNotice] = useState<string | null>(null);
+  const [advertiserFilter, setAdvertiserFilter] = useState<string | null>(null);
+  const [copiedKeyword, setCopiedKeyword] = useState(false);
 
   const generation = useRef(0);
 
@@ -226,6 +228,24 @@ export function AdSpyClient() {
           >
             بحث
           </button>
+          {submitted && (
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(submitted);
+                  setCopiedKeyword(true);
+                  setTimeout(() => setCopiedKeyword(false), 1500);
+                } catch {
+                  // Clipboard may be blocked; a convenience action fails quietly.
+                }
+              }}
+              className="min-h-[44px] rounded-xl border border-slate-200 px-3 text-[13px] text-slate-700 hover:bg-slate-50"
+            >
+              {copiedKeyword ? 'تم النسخ' : 'نسخ الكلمة'}
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => setFiltersOpen(true)}
@@ -290,7 +310,10 @@ export function AdSpyClient() {
             <button
               key={key}
               type="button"
-              onClick={() => setTab(key)}
+              onClick={() => {
+                setTab(key);
+                if (key !== 'saved') setAdvertiserFilter(null);
+              }}
               aria-pressed={tab === key}
               className={`flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-lg px-3 text-[13px] transition ${
                 tab === key
@@ -322,6 +345,8 @@ export function AdSpyClient() {
           collections={collections}
           onChanged={loadSaved}
           onRemove={(id) => setSaved((c) => c.filter((s) => s.id !== id))}
+          advertiserFilter={advertiserFilter}
+          onClearAdvertiserFilter={() => setAdvertiserFilter(null)}
         />
       ) : (
         <div className="flex flex-col gap-4 lg:flex-row">
@@ -364,7 +389,13 @@ export function AdSpyClient() {
           </div>
 
           <aside className="w-full shrink-0 lg:w-72">
-            <CompetitorPanel country={country} />
+            <CompetitorPanel
+              country={country}
+              onViewSaved={(name) => {
+                setAdvertiserFilter(name);
+                setTab('saved');
+              }}
+            />
           </aside>
         </div>
       )}

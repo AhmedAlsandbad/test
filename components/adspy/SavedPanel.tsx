@@ -34,11 +34,16 @@ export function SavedPanel({
   collections,
   onChanged,
   onRemove,
+  advertiserFilter,
+  onClearAdvertiserFilter,
 }: {
   saved: SavedCreative[];
   collections: Collection[];
   onChanged: () => void;
   onRemove: (id: number) => void;
+  /** Set when arriving from a competitor's "view saved" action. */
+  advertiserFilter?: string | null;
+  onClearAdvertiserFilter?: () => void;
 }) {
   const [activeCollection, setActiveCollection] = useState<number | null>(null);
   const [items, setItems] = useState<SavedCreative[] | null>(null);
@@ -46,7 +51,16 @@ export function SavedPanel({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const showing = activeCollection === null ? saved : (items ?? []);
+  const base = activeCollection === null ? saved : (items ?? []);
+
+  // Competitor names are matched case-insensitively against the advertiser
+  // recorded on each saved creative.
+  const showing = advertiserFilter
+    ? base.filter(
+        (item) =>
+          (item.advertiser ?? '').toLowerCase() === advertiserFilter.toLowerCase(),
+      )
+    : base;
 
   const openCollection = async (id: number | null) => {
     setActiveCollection(id);
@@ -96,6 +110,22 @@ export function SavedPanel({
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ savedCreativeId, collectionId, action: 'add' }),
     });
+    onChanged();
+  };
+
+  const moveToCollection = async (savedCreativeId: number, toCollectionId: number) => {
+    if (activeCollection === null) return;
+    await fetch('/api/ad-spy/collections', {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        savedCreativeId,
+        fromCollectionId: activeCollection,
+        collectionId: toCollectionId,
+        action: 'move',
+      }),
+    });
+    openCollection(activeCollection);
     onChanged();
   };
 
@@ -172,6 +202,21 @@ export function SavedPanel({
           </button>
         </form>
       </div>
+
+      {advertiserFilter && (
+        <div className="mb-3 flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[12px] text-slate-700">
+          <span>
+            معروض فقط محفوظات: <strong>{advertiserFilter}</strong>
+          </span>
+          <button
+            type="button"
+            onClick={onClearAdvertiserFilter}
+            className="min-h-[28px] rounded-lg border border-slate-200 bg-white px-2 text-[11px] hover:bg-slate-50"
+          >
+            عرض الكل
+          </button>
+        </div>
+      )}
 
       {error && (
         <div role="alert" className="mb-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-[12px] text-red-700">
@@ -260,13 +305,38 @@ export function SavedPanel({
                   )}
 
                   {activeCollection !== null ? (
-                    <button
-                      type="button"
-                      onClick={() => removeFromCollection(item.id)}
-                      className="min-h-[32px] rounded-lg border border-slate-200 px-2 text-[11px] text-slate-600 hover:bg-slate-50"
-                    >
-                      إزالة من المجموعة
-                    </button>
+                    <>
+                      {/* Moving is a distinct action from adding: it removes
+                          the item from the collection being viewed. */}
+                      {collections.length > 1 && (
+                        <select
+                          defaultValue=""
+                          onChange={(e) => {
+                            const id = Number(e.target.value);
+                            if (id) moveToCollection(item.id, id);
+                            e.target.value = '';
+                          }}
+                          aria-label="نقل إلى مجموعة"
+                          className="min-h-[32px] rounded-lg border border-slate-200 px-2 text-[11px] text-slate-600"
+                        >
+                          <option value="">نقل إلى…</option>
+                          {collections
+                            .filter((c) => c.id !== activeCollection)
+                            .map((c) => (
+                              <option key={c.id} value={c.id}>
+                                {c.name}
+                              </option>
+                            ))}
+                        </select>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => removeFromCollection(item.id)}
+                        className="min-h-[32px] rounded-lg border border-slate-200 px-2 text-[11px] text-slate-600 hover:bg-slate-50"
+                      >
+                        إزالة من المجموعة
+                      </button>
+                    </>
                   ) : (
                     <button
                       type="button"

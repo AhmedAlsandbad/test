@@ -19,7 +19,14 @@ interface Competitor {
   tiktokUrl: string | null;
 }
 
-export function CompetitorPanel({ country }: { country: string }) {
+export function CompetitorPanel({
+  country,
+  onViewSaved,
+}: {
+  country: string;
+  /** Opens the saved tab filtered to this competitor's creatives. */
+  onViewSaved?: (advertiser: string) => void;
+}) {
   const [competitors, setCompetitors] = useState<Competitor[]>([]);
   const [open, setOpen] = useState(false);
   const [name, setName] = useState('');
@@ -156,10 +163,16 @@ export function CompetitorPanel({ country }: { country: string }) {
                     TikTok ↗
                   </a>
                 )}
-                {c.savedCount > 0 && (
-                  <span className="ltr-num min-h-[28px] rounded-lg bg-slate-100 px-2 text-[10px] leading-[26px] text-slate-600">
-                    {c.savedCount} محفوظ
-                  </span>
+                {/* The count is only actionable if there is something to show,
+                    so it becomes a button rather than a static badge. */}
+                {c.savedCount > 0 && onViewSaved && (
+                  <button
+                    type="button"
+                    onClick={() => onViewSaved(c.name)}
+                    className="ltr-num min-h-[28px] rounded-lg border border-slate-200 bg-slate-50 px-2 text-[10px] text-slate-700 hover:bg-slate-100"
+                  >
+                    {c.savedCount} محفوظ ←
+                  </button>
                 )}
               </div>
             </li>
