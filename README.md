@@ -49,6 +49,10 @@ npm run analytics:aggregate  # computes snapshots — the explorer reads these
 # 3. App
 npm run build && npm start   # http://localhost:3000
 npm test                     # 123 unit tests (business logic + providers)
+
+# 4. End-to-end (needs the app running, pointed at the local image stub)
+OPENVERSE_API_BASE=http://127.0.0.1:4010/ npm start
+npm run test:e2e             # 58 tests: API + browser
 ```
 
 Demo logins (password `demo1234` for all):
@@ -229,6 +233,25 @@ marketer names, revenue or order details.
 
 ---
 
+## Tests
+
+| Command | Covers |
+|---|---|
+| `npm test` | 123 unit tests — scoring, metrics, profitability, provider URLs and contracts. No I/O. |
+| `npm run test:e2e` | 58 tests against a live server and database: 38 API, 20 browser. |
+| `npm run test:all` | Both. |
+
+`test:e2e` starts a local stub of the image API (`test/e2e/image-source-stub.mjs`)
+so runs never depend on outbound network, checks the app and database are
+actually reachable before starting, and tears the stub down even on failure. If
+the app is not pointed at the stub, the CONNECTED-path tests **skip and say so**
+rather than passing vacuously.
+
+The E2E suites create only tagged rows and clean up after themselves, so they
+are safe to re-run against a seeded database.
+
+---
+
 ## Verified behaviour
 
 - **123 unit tests** across the business logic and the creative providers, including the brief's worked
@@ -284,6 +307,9 @@ of access-controlled sources is implemented or recommended.
 - **The image provider was verified against a stub**, because this build
   environment blocks outbound HTTP. Point it at the real API on a host with
   egress and it reports `CONNECTED` on its own.
-- **No E2E test suite is committed.** Verification above was performed with
+- **E2E covers ad spy, not yet the product explorer.** The explorer is checked
+  by the suite only for auth and non-regression; its filters, sorts and presets
+  still rely on unit tests plus the manual verification recorded above.
+- **~~No E2E test suite is committed.~~** Verification above was performed with
   Playwright against the running app; those checks were not retained as a
   regression suite.
