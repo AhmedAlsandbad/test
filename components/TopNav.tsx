@@ -10,6 +10,7 @@ export function TopNav({ user }: { user: SessionUser | null }) {
     ? [
         { href: '/tools/product-explorer', label: 'مستكشف المنتجات' },
         { href: '/tools/ad-spy', label: 'مستكشف الإعلانات' },
+        { href: '/tools/price-check', label: 'أسعار السوق' },
         { href: '/dashboard', label: 'لوحتي' },
         { href: '/watchlist', label: 'المحفوظة' },
         ...(user.role === 'admin'

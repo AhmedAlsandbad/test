@@ -95,6 +95,35 @@ or hotlinked media.
 
 ---
 
+## Price research (`/tools/price-check`)
+
+أسعار السوق — what a product sells for in Saudi retailers, and how our
+recommended price compares.
+
+**No Saudi retailer publishes a free, lawful price feed.** Amazon.sa exposes
+prices only through the Product Advertising API (approved affiliate account with
+qualifying sales); Noon, Jarir, eXtra and the rest have no public API. Scraping
+their search pages would breach their terms and defeat bot protection, so it is
+not done. Three legitimate paths are provided instead:
+
+1. **Retailer search links** — correct, market-scoped deep links for Amazon.sa,
+   Noon, Jarir, eXtra, AlSaif Gallery, AliExpress, Google Shopping (`gl=sa`) and
+   Salla storefronts. Prepared with the keyword, one click to the right page.
+2. **Single-page price read** — the marketer pastes one public product URL and
+   the server reads the schema.org `Offer` the page publishes for machines (the
+   same markup Google Shopping consumes). One user-initiated request, honest
+   user-agent, `robots.txt` respected, no crawling and no parsing of visible
+   HTML. A refusal is reported, never worked around.
+3. **Recorded observations** — prices are stored with their provenance
+   (`structured_data` vs `manual`) and compared against our recommended price,
+   using the median so one mispriced listing cannot skew a small sample.
+
+**SSRF is blocked at the boundary:** a pasted URL is rejected unless it is
+public http(s). Loopback, private ranges and cloud metadata addresses
+(`169.254.169.254`) are refused — verified by test.
+
+---
+
 ## Architecture
 
 ```
@@ -127,6 +156,7 @@ app/                          Next.js App Router pages + API routes
 components/                   React UI (Arabic-first, RTL)
 migrations/0001_init.sql      Schema, indexes, FTS + trigram search
 migrations/0002_ad_spy.sql    Saved creatives, collections, competitors, history
+migrations/0003_price_research.sql  Recorded competitor prices
 ```
 
 **Read path:** the explorer never touches the `orders` table. The aggregation
@@ -237,7 +267,7 @@ marketer names, revenue or order details.
 
 | Command | Covers |
 |---|---|
-| `npm test` | 123 unit tests — scoring, metrics, profitability, provider URLs and contracts. No I/O. |
+| `npm test` | 151 unit tests — scoring, metrics, profitability, provider URLs and contracts. No I/O. |
 | `npm run test:e2e` | 58 tests against a live server and database: 38 API, 20 browser. |
 | `npm run test:all` | Both. |
 
@@ -310,6 +340,9 @@ of access-controlled sources is implemented or recommended.
 - **E2E covers ad spy, not yet the product explorer.** The explorer is checked
   by the suite only for auth and non-regression; its filters, sorts and presets
   still rely on unit tests plus the manual verification recorded above.
+- **Price reads will often be refused.** Large retailers decline server-side
+  requests, and many publish no structured price at all. The tool is built so
+  that outcome is a plain message plus manual entry, not a guessed number.
 - **~~No E2E test suite is committed.~~** Verification above was performed with
   Playwright against the running app; those checks were not retained as a
   regression suite.
